@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>6-Day Survival — Mobile + Craft Edition</title>
+  <style>
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+    html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b1016; color: #e8eef5; font-family: system-ui, -apple-system, sans-serif; }
+    #game { width: 100vw; height: 100vh; display: block; touch-action: none; background: #1d2e24; }
+
+    /* Top HUD */
+    #hud {
+      position: fixed; top: 8px; left: 8px; right: 8px; z-index: 10;
+      display: flex; flex-wrap: wrap; gap: 6px; align-items: center; justify-content: space-between;
+      background: rgba(15, 23, 32, 0.78); backdrop-filter: blur(4px);
+      padding: 6px 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12);
+      font-size: 12px; pointer-events: auto;
+    }
+    #stats { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-weight: 600; }
+    .pill { background: rgba(255,255,255,0.08); padding: 2px 7px; border-radius: 99px; }
+    .hp { color: #4ade80; }
+    .top-btns { display: flex; gap: 5px; flex-wrap: wrap; }
+    .btn {
+      background: #2563eb; color: #fff; border: 0; padding: 5px 8px; border-radius: 6px;
+      font-size: 11px; font-weight: 700; cursor: pointer;
+    }
+    .btn.sec { background: #334155; }
+    .btn.warn { background: #b45309; }
+
+    /* Virtual Joystick (Bottom Left) */
+    #joyZone {
+      position: fixed; left: 18px; bottom: 20px; width: 124px; height: 124px; z-index: 10;
+      border-radius: 50%; background: rgba(255,255,255,0.08); border: 2px solid rgba(255,255,255,0.22);
+      touch-action: none; display: flex; align-items: center; justify-content: center;
+    }
+    #joyKnob {
+      width: 52px; height: 52px; border-radius: 50%;
+      background: rgba(56, 189, 248, 0.65); border: 2px solid #e0f2fe;
+      transform: translate(0px, 0px); pointer-events: none;
+    }
+
+    /* Mobile Action Buttons (Bottom Right) */
+    #actions {
+      position: fixed; right: 16px; bottom: 20px; z-index: 10;
+      display: grid; grid-template-columns: repeat(2, 68px); gap: 10px;
+    }
+    .act {
+      width: 68px; height: 68px; border-radius: 50%; border: 2px solid rgba(255,255,255,0.3);
+      background: rgba(15, 23, 42, 0.72); color: #fff; font-weight: 700; font-size: 11px;
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+      touch-action: manipulation;
+    }
+    .act:active { transform: scale(0.92); background: #2563eb; }
+    .act.atk { background: rgba(220, 38, 38, 0.72); }
+    .act.chop { background: rgba(22, 163, 74, 0.72); }
+    .act.shoot { background: rgba(217, 119, 6, 0.75); }
+    .act.craft { background: rgba(79, 70, 229, 0.78); }
+
+    /* Crafting Drawer */
+    #craftModal {
+      display: none; position: fixed; inset: 0; z-index: 30;
+      background: rgba(8, 12, 18, 0.75); align-items: center; justify-content: center; padding: 14px;
+    }
+    #craftModal.show { display: flex; }
+    #craftBox {
+      width: 100%; max-width: 380px; background: #16202c; border: 1px solid #334155;
+      border-radius: 14px; padding: 14px; display: flex; flex-direction: column; gap: 8px;
+    }
+    #craftBox h3 { margin: 0 0 4px; display: flex; justify-content: space-between; align-items: center; }
+    .recipe {
+      display: flex; justify-content: space-between; align-items: center;
+      background: #0f1722; padding: 9px 10px; border-radius: 8px; font-size: 12px;
+    }
+    .recipe button { background: #16a34a; color: #fff; border: 0; padding: 6px 10px; border-radius: 6px; font-weight: 700; }
+
+    /* IST Window Lock */
+    #lockBanner {
+      display: none; position: fixed; inset: 0; z-index: 40;
+      background: rgba(8, 12, 18, 0.94); flex-direction: column; align-items: center; justify-content: center;
+      gap: 12px; text-align: center; padding: 20px;
+    }
+    #lockBanner.show { display: flex; }
+    input[type="file"] { display: none; }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div id="hud">
+    <div id="stats">
+      <span class="pill" id="dayPill">Day 1/6</span>
+      <span class="pill hp" id="hpPill">HP 100</span>
+      <span class="pill" id="resPill">W:0 S:0 C:0 A:5</span>
+      <span class="pill" id="killPill">K:0</span>
+    </div>
+    <div class="top-btns">
+      <button class="btn sec" id="torchToggle">Torch: OFF</button>
+      <button class="btn sec" id="exportBtn">Save</button>
+      <label class="btn sec" for="importFile">Load</label>
+      <input id="importFile" type="file" accept="application/json" />
+      <button class="btn warn" id="overrideBtn">IST Auto</button>
+    </div>
+  </div>
+
+  <div id="joyZone"><div id="joyKnob"></div></div>
+
+  <div id="actions">
+    <button class="act chop" id="chopBtn">CHOP<span>Mine</span></button>
+    <button class="act atk" id="atkBtn">ATTACK<span>Melee</span></button>
+    <button class="act shoot" id="shootBtn">BOW<span>Arrow</span></button>
+    <button class="act craft" id="openCraftBtn">CRAFT<span>Menu</span></button>
+  </div>
+
+  <div id="craftModal">
+    <div id="craftBox">
+      <h3><span>Crafting</span><button class="btn sec" id="closeCraftBtn">Close</button></h3>
+      <div class="recipe"><div><b>Torch</b><br/><small>1 Wood + 1 Coal (Light at night)</small></div><button data-craft="torch">Craft</button></div>
+      <div class="recipe"><div><b>Campfire</b><br/><small>5 Wood + 2 Stone (Heals + Light)</small></div><button data-craft="campfire">Craft</button></div>
+      <div class="recipe"><div><b>Arrows (x5)</b><br/><small>1 Wood + 1 Stone</small></div><button data-craft="arrows">Craft</button></div>
+      <div class="recipe"><div><b>Axe Upgrade</b><br/><small>3 Wood (Faster chopping + dmg)</small></div><button data-craft="axe">Craft</button></div>
+      <div class="recipe"><div><b>Stone Pickaxe</b><br/><small>3 Wood + 2 Stone (2x Stone)</small></div><button data-craft="pick">Craft</button></div>
+    </div>
+  </div>
+
+  <div id="lockBanner">
+    <h2 style="margin:0;">IST Match Window Closed</h2>
+    <p id="lockText" style="margin:0;color:#cbd5e1;max-width:340px;">Matches run 1:00 PM - 7:00 PM IST across Days 1-6.</p>
+    <button class="btn" id="unlockBtn">Host Override: Play Now</button>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+
+    function resize() {
+      canvas.width = window.innerWidth;
+      canvas.height = window.innerHeight;
+    }
+    window.addEventListener("resize", resize);
+    resize();
+
+    const WORLD = { w: 2600, h: 1700 };
+    const TOURNAMENT_START_ISO = "2026-12-27T00:00:00+05:30";
+    const IST_START_HOUR = 13;
+    const IST_END_HOUR = 19;
+    let manualOverride = false;
+
+    // Built-in SVG sprites (zero external downloads needed)
+    function svgImg(svg) {
+      const img = new Image();
+      img.src = "data:image/svg+xml;utf8," + encodeURIComponent(svg);
+      return img;
+    }
+    const sprites = {
+      pine: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="96" height="146" viewBox="0 0 96 146"><rect x="42" y="102" width="12" height="38" fill="#5b3a22"/><polygon points="48,10 16,66 80,66" fill="#1e4d38"/><polygon points="48,36 10,92 86,92" fill="#276348"/><polygon points="48,62 6,112 90,112" fill="#317857"/></svg>`),
+      oak: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="110" height="140" viewBox="0 0 110 140"><rect x="48" y="86" width="14" height="48" fill="#634027"/><ellipse cx="55" cy="58" rx="38" ry="35" fill="#2f7042"/><ellipse cx="32" cy="66" rx="22" ry="20" fill="#3c8551"/><ellipse cx="78" cy="64" rx="23" ry="21" fill="#265c36"/></svg>`),
+      birch: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="86" height="140" viewBox="0 0 86 140"><rect x="38" y="72" width="10" height="62" fill="#e2e8f0"/><rect x="39" y="88" width="8" height="4" fill="#334155"/><ellipse cx="43" cy="48" rx="26" ry="34" fill="#6d9282"/></svg>`),
+      zombie: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="60" viewBox="0 0 48 60"><ellipse cx="28" cy="55" rx="14" ry="4" fill="rgba(0,0,0,.35)"/><rect x="14" y="24" width="20" height="22" rx="3" fill="#0284c7"/><rect x="15" y="6" width="18" height="18" rx="3" fill="#4d7c0f"/><rect x="18" y="13" width="4" height="4" fill="#111"/><rect x="26" y="13" width="4" height="4" fill="#111"/><rect x="14" y="46" width="8" height="10" fill="#312e81"/><rect x="26" y="46" width="8" height="10" fill="#312e81"/></svg>`),
+      skeleton: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="48" height="60" viewBox="0 0 48 60"><ellipse cx="28" cy="55" rx="14" ry="4" fill="rgba(0,0,0,.35)"/><rect x="16" y="24" width="16" height="20" rx="2" fill="#cbd5e1"/><rect x="15" y="6" width="18" height="17" rx="4" fill="#f8fafc"/><circle cx="20" cy="14" r="2.8" fill="#0f172a"/><circle cx="28" cy="14" r="2.8" fill="#0f172a"/><rect x="17" y="44" width="5" height="12" fill="#e2e8f0"/><rect x="26" y="44" width="5" height="12" fill="#e2e8f0"/></svg>`),
+      stone: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="36" height="28" viewBox="0 0 36 28"><polygon points="4,22 10,6 25,4 33,16 27,25 9,25" fill="#7c8792"/></svg>`),
+      bird: svgImg(`<svg xmlns="http://www.w3.org/2000/svg" width="28" height="24" viewBox="0 0 28 24"><path d="M2,14 Q8,4 14,12 Q20,4 26,14" fill="none" stroke="#f8fafc" stroke-width="3" stroke-linecap="round"/></svg>`)
+    };
+
+    // Optional PNG overrides from ./assets/
+    const overrides = {
+      pine: "assets/trees/pine.png", oak: "assets/trees/oak.png", birch: "assets/trees/birch.png",
+      zombie: "assets/mobs/zombie.png", skeleton: "assets/mobs/skeleton.png",
+      stone: "assets/props/stone.png", bird: "assets/props/bird.png"
+    };
+    for (const [k, src] of Object.entries(overrides)) {
+      const img = new Image();
+      img.onload = () => { sprites[k] = img; };
+      img.src = src;
+    }
+
+    function riverY(x) { return WORLD.h * 0.5 + Math.sin(x * 0.0028) * 240; }
+
+    const stones = Array.from({ length: 180 }, (_, i) => {
+      const x = (i / 180) * WORLD.w + ((i * 29) % 24) - 12;
+      const side = i % 2 === 0 ? -1 : 1;
+      return { x, y: riverY(x) + side * (56 + ((i * 19) % 44)), s: 18 + (i % 12), rot: (i * 0.55) % (Math.PI * 2), hp: 2 };
+    });
+
+    const trees = [];
+    for (let i = 0; i < 180; i++) {
+      const x = 80 + ((i * 179) % (WORLD.w - 160));
+      const ry = riverY(x);
+      const band = ((i * 107) % 560) - 280;
+      const y = Math.max(80, Math.min(WORLD.h - 80, ry + band + (band >= 0 ? 100 : -100)));
+      if (Math.abs(y - ry) < 72) continue;
+      const type = Math.abs(y - ry) < 260 ? (i % 2 === 0 ? "pine" : "oak") : "birch";
+      trees.push({ x, y, type, scale: 0.8 + ((i * 17) % 52) / 100, hp: 3, falling: false, fallAngle: 0, fallDir: i % 2 === 0 ? 1 : -1, alpha: 1 });
+    }
+
+    const mobs = Array.from({ length: 22 }, (_, i) => ({
+      type: i % 2 === 0 ? "skeleton" : "zombie",
+      x: 220 + ((i * 281) % (WORLD.w - 440)),
+      y: 200 + ((i * 211) % (WORLD.h - 400)),
+      hp: 45, alive: true, cd: 0
+    }));
+
+    const campfires = [];
+    const projectiles = [];
+    const birds = Array.from({ length: 16 }, (_, i) => {
+      const idx = i % trees.length;
+      return { treeIdx: idx, targetIdx: idx, x: trees[idx].x, y: trees[idx].y - 50, state: "perched", t: 0, wait: 2 + (i % 4) };
+    });
+
+    const state = {
+      simTime: 0,
+      player: {
+        x: 460, y: riverY(460) - 150, hp: 100,
+        wood: 0, stone: 0, coal: 2, arrows: 5,
+        torches: 1, torchOn: false,
+        axe: 1, pick: 1, kills: 0, speed: 195, facingX: 1, facingY: 0
+      }
+    };
+
+    // Keyboard + Virtual Joystick input
+    const keys = {};
+    window.addEventListener("keydown", (e) => {
+      keys[e.key.toLowerCase()] = true;
+      if (e.code === "Space") { e.preventDefault(); chopOrMine(); }
+      if (e.key.toLowerCase() === "f") attackMob();
+    });
+    window.addEventListener("keyup", (e) => { keys[e.key.toLowerCase()] = false; });
+
+    const joyZone = document.getElementById("joyZone");
+    const joyKnob = document.getElementById("joyKnob");
+    let joyVec = { x: 0, y: 0 }, joyActive = false;
+
+    function updateJoy(clientX, clientY) {
+      const rect = joyZone.getBoundingClientRect();
+      const cx = rect.left + rect.width / 2;
+      const cy = rect.top + rect.height / 2;
+      let dx = clientX - cx, dy = clientY - cy;
+      const maxR = 42;
+      const dist = Math.hypot(dx, dy);
+      if (dist > maxR) { dx = (dx / dist) * maxR; dy = (dy / dist) * maxR; }
+      joyKnob.style.transform = `translate(${dx}px, ${dy}px)`;
+      joyVec.x = dx / maxR;
+      joyVec.y = dy / maxR;
+    }
+
+    joyZone.addEventListener("touchstart", (e) => { joyActive = true; updateJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+    joyZone.addEventListener("touchmove", (e) => { e.preventDefault(); if (joyActive) updateJoy(e.touches[0].clientX, e.touches[0].clientY); }, { passive: false });
+    joyZone.addEventListener("touchend", () => { joyActive = false; joyVec = { x: 0, y: 0 }; joyKnob.style.transform = "translate(0px,0px)"; });
+    joyZone.addEventListener("mousedown", (e) => { joyActive = true; updateJoy(e.clientX, e.clientY); });
+    window.addEventListener("mousemove", (e) => { if (joyActive) updateJoy(e.clientX, e.clientY); });
+    window.addEventListener("mouseup", () => { if (joyActive) { joyActive = false; joyVec = { x: 0, y: 0 }; joyKnob.style.transform = "translate(0px,0px)"; } });
+
+    function chopOrMine() {
+      const p = state.player;
+      const tree = trees.filter(t => !t.falling && t.alpha > 0.25 && Math.hypot(t.x - p.x, t.y - p.y) < 120)
+        .sort((a, b) => Math.hypot(a.x - p.x, a.y - p.y) - Math.hypot(b.x - p.x, b.y - p.y))[0];
+      if (tree) {
+        tree.hp -= p.axe;
+        if (tree.hp <= 0) {
+          tree.falling = true;
+          p.wood += 3;
+          const idx = trees.indexOf(tree);
+          for (const b of birds) {
+            if (b.treeIdx === idx) { b.state = "flying"; b.targetIdx = (idx + 23) % trees.length; b.t = 0; }
+          }
+        }
+        return;
+      }
+      const st = stones.filter(s => s.hp > 0 && Math.hypot(s.x - p.x, s.y - p.y) < 85)[0];
+      if (st) {
+        st.hp -= p.pick;
+        if (st.hp <= 0) p.stone += 2;
+      }
+    }
+
+    function attackMob() {
+      const p = state.player;
+      for (const m of mobs) {
+        if (m.alive && Math.hypot(m.x - p.x, m.y - p.y) < 105) {
+          m.hp -= 20 + p.axe * 8;
+          if (m.hp <= 0) {
+            m.alive = false; p.kills += 1; p.coal += 1;
+          }
+        }
+      }
+    }
+
+    function shootArrow() {
+      const p = state.player;
+      if (p.arrows <= 0) return;
+      p.arrows -= 1;
+      const d = Math.hypot(p.facingX, p.facingY) || 1;
+      projectiles.push({ x: p.x, y: p.y - 16, vx: (p.facingX / d) * 440, vy: (p.facingY / d) * 440, life: 1.2 });
+    }
+
+    document.getElementById("chopBtn").onclick = chopOrMine;
+    document.getElementById("atkBtn").onclick = attackMob;
+    document.getElementById("shootBtn").onclick = shootArrow;
+
+    const torchToggle = document.getElementById("torchToggle");
+    torchToggle.onclick = () => {
+      if (state.player.torches > 0) {
+        state.player.torchOn = !state.player.torchOn;
+        torchToggle.textContent = state.player.torchOn ? "Torch: ON" : "Torch: OFF";
+      }
+    };
+
+    const craftModal = document.getElementById("craftModal");
+    document.getElementById("openCraftBtn").onclick = () => craftModal.classList.add("show");
+    document.getElementById("closeCraftBtn").onclick = () => craftModal.classList.remove("show");
+    document.querySelectorAll("[data-craft]").forEach(btn => {
+      btn.onclick = () => {
+        const p = state.player;
+        const id = btn.dataset.craft;
+        if (id === "torch" && p.wood >= 1 && p.coal >= 1) { p.wood -= 1; p.coal -= 1; p.torches += 1; p.torchOn = true; torchToggle.textContent = "Torch: ON"; }
+        if (id === "campfire" && p.wood >= 5 && p.stone >= 2) { p.wood -= 5; p.stone -= 2; campfires.push({ x: p.x, y: p.y + 18 }); }
+        if (id === "arrows" && p.wood >= 1 && p.stone >= 1) { p.wood -= 1; p.stone -= 1; p.arrows += 5; }
+        if (id === "axe" && p.wood >= 3) { p.wood -= 3; p.axe += 1; }
+        if (id === "pick" && p.wood >= 3 && p.stone >= 2) { p.wood -= 3; p.stone -= 2; p.pick += 1; }
+      };
+    });
+
+    document.getElementById("exportBtn").onclick = () => {
+      const blob = new Blob([JSON.stringify({ exportedAt: new Date().toISOString(), ...state }, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "checkpoint-day.json";
+      a.click();
+    };
+    document.getElementById("importFile").onchange = async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      const data = JSON.parse(await file.text());
+      if (data.player) Object.assign(state.player, data.player);
+      if (typeof data.simTime === "number") state.simTime = data.simTime;
+    };
+
+    const lockBanner = document.getElementById("lockBanner");
+    const lockText = document.getElementById("lockText");
+    function checkWindow() {
+      const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Kolkata", hour: "2-digit", hour12: false }).formatToParts(new Date());
+      const hour = Number(parts.find(p => p.type === "hour").value);
+      const day = Math.floor((Date.now() - Date.parse(TOURNAMENT_START_ISO)) / 86400000) + 1;
+      const inWindow = hour >= IST_START_HOUR && hour < IST_END_HOUR && day >= 1 && day <= 6;
+      const allowed = manualOverride || inWindow;
+      lockBanner.classList.toggle("show", !allowed);
+      lockText.textContent = `Current IST Hour: ${hour}:00 | Tournament Day: ${day}/6 | Active Window: 13:00-19:00 IST.`;
+      return { allowed, day: Math.max(1, Math.min(6, day)) };
+    }
+    document.getElementById("overrideBtn").onclick = (e) => {
+      manualOverride = !manualOverride;
+      e.target.textContent = manualOverride ? "IST Override" : "IST Auto";
+    };
+    document.getElementById("unlockBtn").onclick = () => {
+      manualOverride = true;
+      document.getElementById("overrideBtn").textContent = "IST Override";
+    };
+
+    function getZoneRadius() {
+      const progress = Math.min(1, state.simTime / (6 * 600));
+      return 1220 - 980 * progress;
+    }
+
+    let flow = 0;
+    function update(dt, allowed) {
+      if (!allowed) return;
+      state.simTime += dt;
+      flow = (flow + dt * 48) % 80;
+
+      const p = state.player;
+      let dx = joyVec.x, dy = joyVec.y;
+      if (keys["w"] || keys["arrowup"]) dy -= 1;
+      if (keys["s"] || keys["arrowdown"]) dy += 1;
+      if (keys["a"] || keys["arrowleft"]) dx -= 1;
+      if (keys["d"] || keys["arrowright"]) dx += 1;
+      if (Math.hypot(dx, dy) > 0.08) {
+        const len = Math.hypot(dx, dy);
+        dx /= len; dy /= len;
+        p.facingX = dx; p.facingY = dy;
+        p.x = Math.max(30, Math.min(WORLD.w - 30, p.x + dx * p.speed * dt));
+        p.y = Math.max(30, Math.min(WORLD.h - 30, p.y + dy * p.speed * dt));
+      }
+
+      for (const f of campfires) {
+        if (Math.hypot(p.x - f.x, p.y - f.y) < 120) p.hp = Math.min(100, p.hp + 5 * dt);
+      }
+
+      if (Math.hypot(p.x - WORLD.w / 2, p.y - WORLD.h / 2) > getZoneRadius()) {
+        p.hp = Math.max(0, p.hp - 5 * dt);
+      }
+
+      // Arrows
+      for (let i = projectiles.length - 1; i >= 0; i--) {
+        const pr = projectiles[i];
+        pr.x += pr.vx * dt; pr.y += pr.vy * dt; pr.life -= dt;
+        for (const m of mobs) {
+          if (m.alive && Math.hypot(m.x - pr.x, m.y - pr.y) < 28) {
+            m.hp -= 35; pr.life = 0;
+            if (m.hp <= 0) { m.alive = false; p.kills += 1; p.coal += 1; }
+          }
+        }
+        if (pr.life <= 0) projectiles.splice(i, 1);
+      }
+
+      for (const m of mobs) {
+        if (!m.alive) continue;
+        m.cd = Math.max(0, m.cd - dt);
+        const d = Math.hypot(p.x - m.x, p.y - m.y);
+        if (d < 280 && d > 28) {
+          m.x += ((p.x - m.x) / d) * 58 * dt;
+          m.y += ((p.y - m.y) / d) * 58 * dt;
+        } else if (d <= 28 && m.cd === 0) {
+          p.hp = Math.max(0, p.hp - 7);
+          m.cd = 1.2;
+        }
+      }
+
+      for (const t of trees) {
+        if (t.falling) {
+          t.fallAngle += t.fallDir * dt * 2.2;
+          if (Math.abs(t.fallAngle) >= Math.PI * 0.48) t.alpha = Math.max(0, t.alpha - dt * 0.35);
+        }
+      }
+
+      for (const b of birds) {
+        const cur = trees[b.treeIdx], dst = trees[b.targetIdx];
+        if (b.state === "perched") {
+          b.x = cur.x; b.y = cur.y - 52 * cur.scale;
+          b.wait -= dt;
+          if (b.wait <= 0) { b.state = "flying"; b.targetIdx = Math.floor(Math.random() * trees.length); b.t = 0; }
+        } else {
+          b.t = Math.min(1, b.t + dt * 0.9);
+          const arc = Math.sin(b.t * Math.PI) * 82;
+          b.x = cur.x + (dst.x - cur.x) * b.t;
+          b.y = (cur.y - 52) + (dst.y - cur.y) * b.t - arc;
+          if (b.t >= 1) { b.treeIdx = b.targetIdx; b.state = "perched"; b.wait = 2 + Math.random() * 4; }
+        }
+      }
+    }
+
+    function render(day) {
+      const p = state.player;
+      const camX = Math.max(0, Math.min(WORLD.w - canvas.width, p.x - canvas.width / 2));
+      const camY = Math.max(0, Math.min(WORLD.h - canvas.height, p.y - canvas.height / 2));
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+      // River
+      ctx.beginPath();
+      for (let x = 0; x <= canvas.width; x += 24) {
+        const wy = riverY(x + camX) - camY;
+        if (x === 0) ctx.moveTo(x, wy); else ctx.lineTo(x, wy);
+      }
+      ctx.strokeStyle = "#257196"; ctx.lineWidth = 98; ctx.lineCap = "round"; ctx.stroke();
+      ctx.strokeStyle = "rgba(224,242,254,0.35)"; ctx.lineWidth = 3; ctx.setLineDash([18, 24]); ctx.lineDashOffset = -flow; ctx.stroke(); ctx.setLineDash([]);
+
+      // Stones
+      for (const s of stones) {
+        if (s.hp <= 0) continue;
+        const sx = s.x - camX, sy = s.y - camY;
+        if (sx < -40 || sx > canvas.width + 40 || sy < -40 || sy > canvas.height + 40) continue;
+        ctx.save(); ctx.translate(sx, sy); ctx.rotate(s.rot);
+        ctx.drawImage(sprites.stone, -s.s / 2, -s.s / 2, s.s, s.s * 0.75);
+        ctx.restore();
+      }
+
+      // Campfires glow
+      for (const f of campfires) {
+        const sx = f.x - camX, sy = f.y - camY;
+        ctx.fillStyle = "rgba(251, 146, 60, 0.25)";
+        ctx.beginPath(); ctx.arc(sx, sy, 85, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#f97316";
+        ctx.beginPath(); ctx.arc(sx, sy, 9 + Math.sin(state.simTime * 14) * 2, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Zone ring
+      const zr = getZoneRadius();
+      ctx.strokeStyle = "#38bdf8"; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.arc(WORLD.w / 2 - camX, WORLD.h / 2 - camY, zr, 0, Math.PI * 2); ctx.stroke();
+
+      // Depth-sorted entities
+      const drawables = [];
+      for (const t of trees) {
+        if (t.alpha <= 0) continue;
+        drawables.push({ y: t.y, fn: () => {
+          ctx.save(); ctx.globalAlpha = t.alpha; ctx.translate(t.x - camX, t.y - camY); ctx.rotate(t.fallAngle);
+          const h = 122 * t.scale, w = 80 * t.scale;
+          ctx.drawImage(sprites[t.type], -w / 2, -h, w, h);
+          ctx.restore();
+        }});
+      }
+      for (const m of mobs) {
+        if (!m.alive) continue;
+        drawables.push({ y: m.y, fn: () => ctx.drawImage(sprites[m.type], m.x - camX - 24, m.y - camY - 48, 48, 60) });
+      }
+      drawables.push({ y: p.y, fn: () => {
+        const sx = p.x - camX, sy = p.y - camY;
+        if (p.torchOn) {
+          const g = ctx.createRadialGradient(sx, sy - 16, 10, sx, sy - 16, 145);
+          g.addColorStop(0, "rgba(253, 186, 116, 0.35)");
+          g.addColorStop(1, "rgba(253, 186, 116, 0)");
+          ctx.fillStyle = g;
+          ctx.beginPath(); ctx.arc(sx, sy - 16, 145, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.fillStyle = "rgba(0,0,0,.35)"; ctx.beginPath(); ctx.ellipse(sx + 8, sy + 6, 15, 6, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = "#38bdf8"; ctx.fillRect(sx - 10, sy - 28, 20, 32);
+        ctx.fillStyle = "#f1c27d"; ctx.beginPath(); ctx.arc(sx, sy - 36, 8, 0, Math.PI * 2); ctx.fill();
+        if (p.torchOn) {
+          ctx.fillStyle = "#78350f"; ctx.fillRect(sx + 10, sy - 24, 4, 14);
+          ctx.fillStyle = "#fbbf24"; ctx.beginPath(); ctx.arc(sx + 12, sy - 26, 4 + Math.sin(state.simTime * 18) * 1, 0, Math.PI * 2); ctx.fill();
+        }
+      }});
+      drawables.sort((a, b) => a.y - b.y).forEach(d => d.fn());
+
+      // Projectiles
+      ctx.fillStyle = "#fde047";
+      for (const pr of projectiles) {
+        ctx.beginPath(); ctx.arc(pr.x - camX, pr.y - camY, 4, 0, Math.PI * 2); ctx.fill();
+      }
+
+      // Birds
+      for (const b of birds) ctx.drawImage(sprites.bird, b.x - camX - 14, b.y - camY - 12, 28, 24);
+
+      // Day/Night tint
+      const cycle = (Math.sin(state.simTime * 0.04) + 1) * 0.5;
+      ctx.fillStyle = `rgba(8, 14, 28, ${cycle * 0.42})`;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+      // Update HUD
+      document.getElementById("dayPill").textContent = `Day ${day}/6`;
+      document.getElementById("hpPill").textContent = `HP ${Math.ceil(p.hp)}`;
+      document.getElementById("resPill").textContent = `W:${p.wood} S:${p.stone} C:${p.coal} A:${p.arrows}`;
+      document.getElementById("killPill").textContent = `K:${p.kills}`;
+    }
+
+    let last = performance.now();
+    function loop(now) {
+      const dt = Math.min(0.05, (now - last) / 1000);
+      last = now;
+      const { allowed, day } = checkWindow();
+      update(dt, allowed);
+      render(day);
+      requestAnimationFrame(loop);
+    }
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
